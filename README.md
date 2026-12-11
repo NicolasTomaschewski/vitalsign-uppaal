@@ -144,5 +144,3 @@ Repita para cada arquivo de `parte2-padroes\`. A saída de referência está em
 
 - Vogel, T. et al. (2022). *A Property Specification Pattern Catalog for
   Real-Time System Verification with UPPAAL*.
-#   v i t a l s i g n - u p p a a l  
- 
