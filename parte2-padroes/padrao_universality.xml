@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+<declaration>// Modelo do VitalSign: o erro de envio e registrado e o ciclo de 5 s continua;
+// o painel detecta 15 s sem dados (Sensor offline).
+
+// ==== VitalSign - Monitor de Sinais Vitais (ESP32 + Flask) ====
+// Nivel abstrato de cada sinal em uma leitura
+const int NORMAL   = 0;
+const int ATENCAO  = 1;
+const int CRITICO  = 2;
+const int INVALIDO = 3;   // fora da faixa fisiologica aceita pelo servidor (HTTP 400)
+typedef int[0,3] leitura_t;
+
+// Parametros temporais (unidade = 1 s)
+const int T_INIT    = 12; // estabilizacao do MAX30102 + conexao Wi-Fi (TCC: ~12 s)
+const int T_LEITURA = 1;  // leitura dos sensores via I2C (hipotese)
+const int T_LAT     = 2;  // latencia maxima da rede ate o servidor (hipotese)
+const int T_PROC    = 1;  // validacao + analise no servidor (hipotese)
+const int PERIODO   = 5;  // envio a cada 5 s (TCC)
+const int T_OFFLINE = 15; // painel mostra "Sensor offline" apos 15 s sem dados (TCC)
+
+// Pior caso do intervalo entre duas leituras (versao 2)
+const int CICLO_MAX = T_LAT + T_PROC + PERIODO + T_LEITURA;
+
+// Ultima leitura enviada pelo ESP32
+leitura_t spo2 = NORMAL;
+leitura_t bpm  = NORMAL;
+leitura_t temp = NORMAL;
+bool critico = false;       // a ultima leitura contem algum sinal CRITICO
+bool leu = false;           // ja ocorreu ao menos uma leitura
+
+int[0,2] nivel_painel = NORMAL; // estado geral calculado pelo servidor
+bool recebeu = false;       // o painel ja recebeu algum dado
+
+clock t_leitura;            // observador: tempo desde a ultima leitura
+clock t_dado;               // observador: tempo desde o ultimo dado exibido no painel
+
+// Canais
+chan ler;        // ESP32 le os sensores (Paciente fornece os valores)
+chan enviar;     // HTTP POST /api/dados
+chan resp_ok;    // HTTP 200
+chan resp_erro;  // HTTP 400 (dados rejeitados na validacao)
+chan falha;      // falha de rede / timeout
+chan emitir;     // WebSocket: evento dados_vitais para o painel
+
+bool pacote_valido() {
+    return spo2 != INVALIDO &amp;&amp; bpm != INVALIDO &amp;&amp; temp != INVALIDO;
+}
+
+// Estado geral = pior nivel entre os tres sinais (chamada apenas com pacote valido)
+int nivel_global() {
+    if (spo2 == CRITICO || bpm == CRITICO || temp == CRITICO) return CRITICO;
+    if (spo2 == ATENCAO || bpm == ATENCAO || temp == ATENCAO) return ATENCAO;
+    return NORMAL;
+}
+</declaration>
+<template>
+<name>Paciente</name>
+<declaration>// Ambiente: em cada leitura, qualquer combinacao de niveis e possivel
+// (inclusive valores INVALIDOS, ex.: falha de contato do sensor).</declaration>
+<location id="p0" x="0" y="0">
+<name x="-40" y="-34">Monitorado</name>
+</location>
+<init ref="p0"/>
+<transition>
+<source ref="p0"/>
+<target ref="p0"/>
+<label kind="select" x="66" y="-124">a : leitura_t, b : leitura_t, c : leitura_t</label>
+<label kind="synchronisation" x="66" y="-107">ler?</label>
+<label kind="assignment" x="66" y="-90">spo2 = a, bpm = b, temp = c,
+critico = (a == CRITICO || b == CRITICO || c == CRITICO),
+leu = true, t_leitura = 0</label>
+<nail x="-60" y="-90"/>
+<nail x="60" y="-90"/>
+</transition>
+</template>
+<template>
+<name>ESP</name>
+<declaration>clock x;</declaration>
+<location id="e0" x="-550" y="0">
+<name x="-590" y="-34">S0_Inicializacao</name>
+<label kind="invariant" x="-590" y="16">x &lt;= T_INIT</label>
+</location>
+<location id="e1" x="-200" y="0">
+<name x="-240" y="-34">S1_LendoDados</name>
+<label kind="invariant" x="-240" y="16">x &lt;= T_LEITURA</label>
+</location>
+<location id="e2" x="100" y="0">
+<name x="60" y="-34">S2_EnvioServidor</name>
+<committed/>
+</location>
+<location id="ew" x="400" y="0">
+<name x="360" y="-34">AguardaResposta</name>
+</location>
+<location id="e4" x="700" y="0">
+<name x="660" y="-34">S4_Erro</name>
+<committed/>
+</location>
+<location id="es" x="400" y="230">
+<name x="360" y="196">S8_Espera</name>
+<label kind="invariant" x="360" y="246">x &lt;= PERIODO</label>
+</location>
+<init ref="e0"/>
+<transition>
+<source ref="e0"/>
+<target ref="e1"/>
+<label kind="guard" x="-430" y="-45">x &gt;= T_INIT</label>
+<label kind="assignment" x="-430" y="-28">x = 0</label>
+</transition>
+<transition>
+<source ref="e1"/>
+<target ref="e2"/>
+<label kind="synchronisation" x="-70" y="-25">ler!</label>
+</transition>
+<transition>
+<source ref="e2"/>
+<target ref="ew"/>
+<label kind="synchronisation" x="220" y="-25">enviar!</label>
+</transition>
+<transition>
+<source ref="ew"/>
+<target ref="es"/>
+<label kind="synchronisation" x="410" y="90">resp_ok?</label>
+<label kind="assignment" x="410" y="107">x = 0</label>
+</transition>
+<transition>
+<source ref="ew"/>
+<target ref="e4"/>
+<label kind="synchronisation" x="510" y="-95">resp_erro?</label>
+<nail x="550" y="-60"/>
+</transition>
+<transition>
+<source ref="ew"/>
+<target ref="e4"/>
+<label kind="synchronisation" x="530" y="70">falha?</label>
+<nail x="550" y="60"/>
+</transition>
+<transition>
+<source ref="e4"/>
+<target ref="es"/>
+<label kind="assignment" x="710" y="120">x = 0</label>
+<nail x="700" y="230"/>
+</transition>
+<transition>
+<source ref="es"/>
+<target ref="e1"/>
+<label kind="guard" x="-180" y="190">x &gt;= PERIODO</label>
+<label kind="assignment" x="-180" y="207">x = 0</label>
+<nail x="-200" y="230"/>
+</transition>
+</template>
+<template>
+<name>Servidor</name>
+<declaration>clock z;</declaration>
+<location id="s0" x="0" y="0">
+<name x="-40" y="-34">Livre</name>
+</location>
+<location id="s1" x="250" y="0">
+<name x="210" y="-34">Transmitindo</name>
+<label kind="invariant" x="210" y="16">z &lt;= T_LAT</label>
+</location>
+<location id="sv" x="500" y="0">
+<name x="460" y="-34">Validacao</name>
+<committed/>
+</location>
+<location id="sr" x="500" y="-230">
+<name x="460" y="-264">Rejeitado</name>
+<committed/>
+</location>
+<location id="s3" x="900" y="0">
+<name x="860" y="-34">S3_Analise</name>
+<label kind="invariant" x="860" y="16">z &lt;= T_PROC</label>
+</location>
+<location id="s5" x="550" y="260">
+<name x="510" y="226">S5_Normal</name>
+<committed/>
+</location>
+<location id="s6" x="900" y="260">
+<name x="860" y="226">S6_Atencao</name>
+<committed/>
+</location>
+<location id="s7" x="1250" y="260">
+<name x="1210" y="226">S7_Critico</name>
+<committed/>
+</location>
+<init ref="s0"/>
+<transition>
+<source ref="s0"/>
+<target ref="s1"/>
+<label kind="synchronisation" x="90" y="-95">enviar?</label>
+<label kind="assignment" x="90" y="-78">z = 0</label>
+<nail x="125" y="-45"/>
+</transition>
+<transition>
+<source ref="s1"/>
+<target ref="s0"/>
+<label kind="synchronisation" x="100" y="55">falha!</label>
+<nail x="125" y="45"/>
+</transition>
+<transition>
+<source ref="s1"/>
+<target ref="sv"/>
+<label kind="guard" x="330" y="-50">z &gt;= 1</label>
+<label kind="assignment" x="330" y="-33">z = 0</label>
+</transition>
+<transition>
+<source ref="sv"/>
+<target ref="sr"/>
+<label kind="guard" x="510" y="-130">!pacote_valido()</label>
+</transition>
+<transition>
+<source ref="sr"/>
+<target ref="s0"/>
+<label kind="synchronisation" x="200" y="-260">resp_erro!</label>
+<nail x="0" y="-230"/>
+</transition>
+<transition>
+<source ref="sv"/>
+<target ref="s3"/>
+<label kind="guard" x="560" y="15">pacote_valido()</label>
+<label kind="assignment" x="560" y="32">nivel_painel = nivel_global()</label>
+</transition>
+<transition>
+<source ref="s3"/>
+<target ref="s5"/>
+<label kind="guard" x="530" y="110">nivel_painel == NORMAL</label>
+<label kind="synchronisation" x="530" y="127">emitir!</label>
+</transition>
+<transition>
+<source ref="s3"/>
+<target ref="s6"/>
+<label kind="guard" x="906" y="180">nivel_painel == ATENCAO</label>
+<label kind="synchronisation" x="906" y="197">emitir!</label>
+</transition>
+<transition>
+<source ref="s3"/>
+<target ref="s7"/>
+<label kind="guard" x="1060" y="70">nivel_painel == CRITICO</label>
+<label kind="synchronisation" x="1060" y="87">emitir!</label>
+</transition>
+<transition>
+<source ref="s5"/>
+<target ref="s0"/>
+<label kind="synchronisation" x="558" y="310">resp_ok!</label>
+<nail x="550" y="340"/>
+<nail x="-20" y="340"/>
+</transition>
+<transition>
+<source ref="s6"/>
+<target ref="s0"/>
+<label kind="synchronisation" x="908" y="340">resp_ok!</label>
+<nail x="900" y="370"/>
+<nail x="-35" y="370"/>
+</transition>
+<transition>
+<source ref="s7"/>
+<target ref="s0"/>
+<label kind="synchronisation" x="1258" y="370">resp_ok!</label>
+<nail x="1250" y="400"/>
+<nail x="-50" y="400"/>
+</transition>
+</template>
+<template>
+<name>Painel</name>
+<declaration>clock w;  // watchdog do indicador de conexao</declaration>
+<location id="d0" x="-350" y="0">
+<name x="-390" y="-34">Aguardando</name>
+</location>
+<location id="dr" x="0" y="0">
+<name x="-40" y="-34">Recebido</name>
+<committed/>
+</location>
+<location id="dn" x="350" y="-220">
+<name x="310" y="-254">Normal</name>
+<label kind="invariant" x="310" y="-204">w &lt;= T_OFFLINE</label>
+</location>
+<location id="da" x="350" y="0">
+<name x="310" y="-34">Atencao</name>
+<label kind="invariant" x="310" y="16">w &lt;= T_OFFLINE</label>
+</location>
+<location id="dc" x="350" y="220">
+<name x="310" y="186">Critico</name>
+<label kind="invariant" x="310" y="236">w &lt;= T_OFFLINE</label>
+</location>
+<location id="do" x="750" y="0">
+<name x="710" y="-34">SensorOffline</name>
+</location>
+<init ref="d0"/>
+<transition>
+<source ref="d0"/>
+<target ref="dr"/>
+<label kind="synchronisation" x="-330" y="10">emitir?</label>
+<label kind="assignment" x="-330" y="27">w = 0, t_dado = 0, recebeu = true</label>
+</transition>
+<transition>
+<source ref="dr"/>
+<target ref="dn"/>
+<label kind="guard" x="40" y="-177">nivel_painel == NORMAL</label>
+</transition>
+<transition>
+<source ref="dr"/>
+<target ref="da"/>
+<label kind="guard" x="60" y="-25">nivel_painel == ATENCAO</label>
+</transition>
+<transition>
+<source ref="dr"/>
+<target ref="dc"/>
+<label kind="guard" x="40" y="160">nivel_painel == CRITICO</label>
+</transition>
+<transition>
+<source ref="dn"/>
+<target ref="dr"/>
+<label kind="synchronisation" x="40" y="-360">emitir?</label>
+<label kind="assignment" x="40" y="-343">w = 0, t_dado = 0, recebeu = true</label>
+<nail x="350" y="-310"/>
+<nail x="30" y="-310"/>
+</transition>
+<transition>
+<source ref="da"/>
+<target ref="dr"/>
+<label kind="synchronisation" x="200" y="70">emitir?</label>
+<label kind="assignment" x="200" y="87">w = 0, t_dado = 0, recebeu = true</label>
+<nail x="175" y="60"/>
+</transition>
+<transition>
+<source ref="dc"/>
+<target ref="dr"/>
+<label kind="synchronisation" x="40" y="320">emitir?</label>
+<label kind="assignment" x="40" y="337">w = 0, t_dado = 0, recebeu = true</label>
+<nail x="350" y="310"/>
+<nail x="30" y="310"/>
+</transition>
+<transition>
+<source ref="do"/>
+<target ref="dr"/>
+<label kind="synchronisation" x="250" y="-470">emitir?</label>
+<label kind="assignment" x="250" y="-453">w = 0, t_dado = 0, recebeu = true</label>
+<nail x="750" y="-420"/>
+<nail x="-30" y="-420"/>
+</transition>
+<transition>
+<source ref="dn"/>
+<target ref="do"/>
+<label kind="guard" x="560" y="-150">w &gt;= T_OFFLINE</label>
+</transition>
+<transition>
+<source ref="da"/>
+<target ref="do"/>
+<label kind="guard" x="480" y="-25">w &gt;= T_OFFLINE</label>
+</transition>
+<transition>
+<source ref="dc"/>
+<target ref="do"/>
+<label kind="guard" x="560" y="125">w &gt;= T_OFFLINE</label>
+</transition>
+</template>
+<system>system Paciente, ESP, Servidor, Painel;</system>
+<queries>
+<query>
+<formula>A[] (Servidor.S7_Critico imply (spo2 == CRITICO || bpm == CRITICO || temp == CRITICO))</formula>
+<comment>PP3 (Universality, Globally) - origem P7: classificacao critica correta.</comment>
+</query>
+<query>
+<formula>A[] (recebeu imply (t_dado &gt; T_OFFLINE imply Painel.SensorOffline))</formula>
+<comment>PP10 (Universality, After Q: Q = primeiro dado recebido) - origem P15.</comment>
+</query>
+</queries>
+</nta>

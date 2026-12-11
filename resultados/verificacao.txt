@@ -1,0 +1,97 @@
+Saida do verifyta - UPPAAL 5.0.0 (rev. 714BA9DB36F49691), June 2023
+Comando: verifyta.exe -q <arquivo.xml>
+Gerado em: 2026-12-11 10:55
+
+===== parte1-modelo/monitor_vitalsign.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: A[] not deadlock
+ -- Formula is satisfied.
+Verifying formula 2 at /nta/queries/query[2]/formula
+ -- Formula: E<> ESP.S4_Erro
+ -- Formula is satisfied.
+Verifying formula 3 at /nta/queries/query[3]/formula
+ -- Formula: E<> Painel.Critico
+ -- Formula is satisfied.
+Verifying formula 4 at /nta/queries/query[4]/formula
+ -- Formula: E<> Painel.SensorOffline
+ -- Formula is satisfied.
+Verifying formula 5 at /nta/queries/query[5]/formula
+ -- Formula: A[] (Servidor.S5_Normal imply (spo2 == NORMAL && bpm == NORMAL && temp == NORMAL))
+ -- Formula is satisfied.
+Verifying formula 6 at /nta/queries/query[6]/formula
+ -- Formula: A[] (Servidor.S6_Atencao imply (spo2 != CRITICO && bpm != CRITICO && temp != CRITICO && (spo2 == ATENCAO || bpm == ATENCAO || temp == ATENCAO)))
+ -- Formula is satisfied.
+Verifying formula 7 at /nta/queries/query[7]/formula
+ -- Formula: A[] (Servidor.S7_Critico imply (spo2 == CRITICO || bpm == CRITICO || temp == CRITICO))
+ -- Formula is satisfied.
+Verifying formula 8 at /nta/queries/query[8]/formula
+ -- Formula: A[] (Servidor.S3_Analise imply (spo2 != INVALIDO && bpm != INVALIDO && temp != INVALIDO))
+ -- Formula is satisfied.
+Verifying formula 9 at /nta/queries/query[9]/formula
+ -- Formula: (critico && Servidor.S3_Analise) --> Painel.Critico
+ -- Formula is satisfied.
+Verifying formula 10 at /nta/queries/query[10]/formula
+ -- Formula: critico --> Painel.Critico
+ -- Formula is NOT satisfied.
+Verifying formula 11 at /nta/queries/query[11]/formula
+ -- Formula: E<> (Servidor.Rejeitado && (spo2 == CRITICO || bpm == CRITICO || temp == CRITICO))
+ -- Formula is satisfied.
+Verifying formula 12 at /nta/queries/query[12]/formula
+ -- Formula: A[] (Painel.Recebido imply t_leitura <= T_LAT + T_PROC)
+ -- Formula is satisfied.
+Verifying formula 13 at /nta/queries/query[13]/formula
+ -- Formula: A[] (leu imply t_leitura <= CICLO_MAX)
+ -- Formula is satisfied.
+Verifying formula 14 at /nta/queries/query[14]/formula
+ -- Formula: ESP.S4_Erro --> ESP.S1_LendoDados
+ -- Formula is satisfied.
+Verifying formula 15 at /nta/queries/query[15]/formula
+ -- Formula: A[] ((recebeu && t_dado > T_OFFLINE) imply Painel.SensorOffline)
+ -- Formula is satisfied.
+Verifying formula 16 at /nta/queries/query[16]/formula
+ -- Formula: A[] (Painel.SensorOffline imply t_dado >= T_OFFLINE)
+ -- Formula is satisfied.
+Verifying formula 17 at /nta/queries/query[17]/formula
+ -- Formula: E<> (t_leitura > CICLO_MAX - 1)
+ -- Formula is satisfied.
+(exit 0)
+===== parte2-padroes/padrao_absence.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: A[] not deadlock
+ -- Formula is satisfied.
+Verifying formula 2 at /nta/queries/query[2]/formula
+ -- Formula: A[] not (Servidor.S3_Analise && (spo2 == INVALIDO || bpm == INVALIDO || temp == INVALIDO))
+ -- Formula is satisfied.
+(exit 0)
+===== parte2-padroes/padrao_universality.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: A[] (Servidor.S7_Critico imply (spo2 == CRITICO || bpm == CRITICO || temp == CRITICO))
+ -- Formula is satisfied.
+Verifying formula 2 at /nta/queries/query[2]/formula
+ -- Formula: A[] (recebeu imply (t_dado > T_OFFLINE imply Painel.SensorOffline))
+ -- Formula is satisfied.
+(exit 0)
+===== parte2-padroes/padrao_existence.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: A<> ESP.S1_LendoDados
+ -- Formula is satisfied.
+(exit 0)
+===== parte2-padroes/padrao_response.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: ESP.S4_Erro --> ESP.S1_LendoDados
+ -- Formula is satisfied.
+Verifying formula 2 at /nta/queries/query[2]/formula
+ -- Formula: (critico && Servidor.S3_Analise) --> Painel.Critico
+ -- Formula is satisfied.
+Verifying formula 3 at /nta/queries/query[3]/formula
+ -- Formula: critico --> Painel.Critico
+ -- Formula is NOT satisfied.
+Verifying formula 4 at /nta/queries/query[4]/formula
+ -- Formula: A[] (Painel.Recebido imply t_leitura <= T_LAT + T_PROC)
+ -- Formula is satisfied.
+(exit 0)
+===== parte2-padroes/padrao_recurrence.xml
+Verifying formula 1 at /nta/queries/query[1]/formula
+ -- Formula: A[] (leu imply t_leitura <= CICLO_MAX)
+ -- Formula is satisfied.
+(exit 0)
